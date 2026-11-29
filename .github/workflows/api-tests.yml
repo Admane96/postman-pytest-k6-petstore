@@ -1,0 +1,172 @@
+name: API and Load Tests
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  schedule:
+    - cron: '53 5 * * 1-5' # every weekday morning
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Every job tests its own private Petstore, started in Docker: stable data, and no load on the public demo.
+  PETSTORE_BASE_URL: http://localhost:8080/v2
+
+jobs:
+  newman:
+    name: Postman collection (Newman)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      petstore:
+        image: swaggerapi/petstore:latest
+        ports:
+          - 8080:8080
+        env:
+          SWAGGER_HOST: http://petstore.swagger.io
+          SWAGGER_URL: http://localhost
+          SWAGGER_BASE_PATH: /v2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Wait for the Petstore to be ready
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf "$PETSTORE_BASE_URL/store/inventory" > /dev/null; then echo "Petstore is up"; exit 0; fi
+            echo "Waiting for the Petstore... ($i)"; sleep 3
+          done
+          echo "Petstore did not start in time"; exit 1
+      - run: npm ci
+      - name: Run the functional collection
+        run: npm run newman
+      - name: Run the data-driven folder (CSV)
+        if: always()
+        run: npm run newman:data
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-newman
+          path: reports
+          retention-days: 14
+
+  pytest:
+    name: Python tests (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      petstore:
+        image: swaggerapi/petstore:latest
+        ports:
+          - 8080:8080
+        env:
+          SWAGGER_HOST: http://petstore.swagger.io
+          SWAGGER_URL: http://localhost
+          SWAGGER_BASE_PATH: /v2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Wait for the Petstore to be ready
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf "$PETSTORE_BASE_URL/store/inventory" > /dev/null; then echo "Petstore is up"; exit 0; fi
+            echo "Waiting for the Petstore... ($i)"; sleep 3
+          done
+          echo "Petstore did not start in time"; exit 1
+      - run: pip install -r requirements.txt
+      - name: Run pytest
+        run: python -m pytest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-pytest
+          path: reports
+          retention-days: 14
+
+  k6:
+    name: Load test (k6)
+    # Load is only meaningful when the functional tests pass.
+    needs: [newman, pytest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      petstore:
+        image: swaggerapi/petstore:latest
+        ports:
+          - 8080:8080
+        env:
+          SWAGGER_HOST: http://petstore.swagger.io
+          SWAGGER_URL: http://localhost
+          SWAGGER_BASE_PATH: /v2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait for the Petstore to be ready
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf "$PETSTORE_BASE_URL/store/inventory" > /dev/null; then echo "Petstore is up"; exit 0; fi
+            echo "Waiting for the Petstore... ($i)"; sleep 3
+          done
+          echo "Petstore did not start in time"; exit 1
+      - uses: grafana/setup-k6-action@v1
+      - name: Run the load test (thresholds decide pass/fail)
+        env:
+          K6_WEB_DASHBOARD: 'true'
+          K6_WEB_DASHBOARD_PORT: '-1'
+          K6_WEB_DASHBOARD_EXPORT: reports/k6-report.html
+        run: |
+          mkdir -p reports
+          k6 run -e BASE_URL=$PETSTORE_BASE_URL --summary-export reports/k6-summary.json k6/load-test.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-k6
+          path: reports
+          retention-days: 14
+
+  publish-reports:
+    name: Publish reports
+    needs: [newman, pytest, k6]
+    if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: report-*
+          path: downloaded
+      - name: Build the reports site
+        run: |
+          mkdir -p public
+          cp ci/report-index.html public/index.html
+          cp downloaded/report-newman/newman-report.html public/ || true
+          cp downloaded/report-newman/newman-data-driven.html public/ || true
+          cp downloaded/report-pytest/pytest-report.html public/ || true
+          cp downloaded/report-k6/k6-report.html public/ || true
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - id: deployment
+        uses: actions/deploy-pages@v4
