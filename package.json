@@ -1,0 +1,21 @@
+{
+  "name": "postman-pytest-k6-petstore",
+  "version": "1.0.0",
+  "description": "API functional tests (Postman/Newman, pytest) and load tests (k6) of the Swagger Petstore",
+  "directories": {
+    "doc": "docs",
+    "test": "tests"
+  },
+  "scripts": {
+    "newman": "newman run postman/petstore.postman_collection.json -e postman/local.postman_environment.json --folder Pets --folder Store --folder \"Cleanup and deletion checks\" --folder Users --folder \"Negative cases\" -r cli,htmlextra,junit --reporter-htmlextra-export reports/newman-report.html --reporter-htmlextra-title \"Petstore - Postman tests\" --reporter-junit-export reports/newman-junit.xml",
+    "newman:data": "newman run postman/petstore.postman_collection.json -e postman/local.postman_environment.json --folder Data-driven -d postman/data/pets.csv -r cli,htmlextra --reporter-htmlextra-export reports/newman-data-driven.html --reporter-htmlextra-title \"Petstore - Data-driven tests\"",
+    "newman:public": "newman run postman/petstore.postman_collection.json -e postman/public.postman_environment.json --folder Pets --folder Store --folder \"Cleanup and deletion checks\" --folder Users --folder \"Negative cases\""
+  },
+  "author": "Amine Admane",
+  "license": "MIT",
+  "devDependencies": {
+    "newman": "^6.2.3",
+    "newman-reporter-htmlextra": "^1.23.1"
+  },
+  "private": true
+}

@@ -1,0 +1,11 @@
+# Private Petstore on http://localhost:8080/v2
+#   docker compose up -d
+services:
+  petstore:
+    image: swaggerapi/petstore:latest
+    ports:
+      - "8080:8080"
+    environment:
+      SWAGGER_HOST: http://petstore.swagger.io
+      SWAGGER_URL: http://localhost
+      SWAGGER_BASE_PATH: /v2
