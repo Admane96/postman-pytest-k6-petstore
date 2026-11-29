@@ -129,7 +129,34 @@ private container.
 
 ---
 
-## 4. Problems met and how they were solved
+## 4. Test reports
+
+Every pipeline on `main` publishes four reports on GitHub Pages
+([amineadmane.fr/postman-pytest-k6-petstore](http://amineadmane.fr/postman-pytest-k6-petstore/)),
+even when some tests fail. Each tool has its own report format, made for a different reader.
+
+| Report | Tool | Best for | What it shows |
+|---|---|---|---|
+| `newman-report.html` | Newman + **htmlextra** reporter | Testers and developers investigating an API problem | Every request with its URL, headers, body, response and the result of each assertion; summary per folder; failed assertions highlighted |
+| `newman-data-driven.html` | Newman + htmlextra | Testers reviewing data coverage | The same requests repeated once per row of `pets.csv`, with the data used in each iteration |
+| `pytest-report.html` | **pytest-html** (self-contained) | Developers and the QA team | A sortable table of all tests with status and duration; for a failure, the assertion, the expected and actual values and the traceback |
+| `k6-report.html` | **k6 web dashboard** (exported) | Technical team and managers | Time-series charts: active virtual users, requests per second, response time percentiles (p90, p95, p99), errors, and the result of every threshold |
+
+**Machine-readable reports.** Newman and pytest also write **JUnit XML** files (`reports/*.xml`), the standard
+format read by CI tools (GitHub, GitLab, Jenkins, Azure DevOps) and test management tools to display results and
+history. k6 writes a JSON summary (`k6-summary.json`) that can be compared from one run to the next.
+
+**How to read the k6 dashboard.** The "virtual users" curve shows the ramp-up, the steady load and the ramp-down.
+A healthy API keeps a flat response time curve while the number of users grows; a curve that rises with the load
+means the system reaches its limits. The thresholds table at the end gives the pass/fail verdict.
+
+**Why several report types?** A report is a communication tool: a developer needs the exact failing request, a
+QA lead needs the coverage, a manager needs to know whether performance is acceptable. Choosing the right report
+for the reader is part of the tester's job.
+
+---
+
+## 5. Problems met and how they were solved
 
 **A load test that tested nothing, but was green.**
 *Symptom:* the first smoke run finished with every threshold green, but sent zero requests.
